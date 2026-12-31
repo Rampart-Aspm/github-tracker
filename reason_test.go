@@ -81,12 +81,12 @@ func TestPollSaysWhatPeopleDid(t *testing.T) {
 	if len(x) != 4 {
 		t.Fatal(x)
 	}
-	for n, want := range []struct{ category, reason, assignee, by, id, ref, url string }{
-		{"todo", "", "robin, sam", "", "1000", "", "https://github.com/acme/security"},
-		{"done", wontDo, "", "sam", "1001", "", "https://github.com/acme/security"},
-		{"done", fixed, "", "robin", "1000", "acme/pay#1", "https://github.com/acme/pay"},
+	for n, want := range []struct{ status, category, reason, assignee, by, id, ref, url string }{
+		{"open", "todo", "", "robin, sam", "", "1000", "", "https://github.com/acme/security"},
+		{"not planned", "done", wontDo, "", "sam", "1001", "", "https://github.com/acme/security"},
+		{"completed", "done", fixed, "", "robin", "1000", "acme/pay#1", "https://github.com/acme/pay"},
 	} {
-		if g := x[n]; g.GetCategory() != want.category || g.GetReason() != want.reason || g.GetAssigneeName() != want.assignee || g.GetClosedByName() != want.by || g.GetPlatformId() != want.id ||
+		if g := x[n]; g.GetExternalStatus() != want.status || g.GetCategory() != want.category || g.GetReason() != want.reason || g.GetAssigneeName() != want.assignee || g.GetClosedByName() != want.by || g.GetPlatformId() != want.id ||
 			g.GetCurrentRef() != want.ref || g.GetTicketUrl() != want.url || g.GetMissing() {
 			t.Errorf("%d: %v", n, g)
 		}

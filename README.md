@@ -86,7 +86,7 @@ Labels and assignees need an account that may push. For another one GitHub leave
 ## What comes back, and the webhook
 
 Rampart reads its open issues every 15 minutes: whether one was closed and why, opened again, moved or deleted, and who has it. Nothing has to be set up for that. With a webhook it reads an
-issue as soon as it changes:
+issue within a minute after it was closed, opened again, assigned, moved or deleted:
 
 1. Add to the `TicketTracker`: `twoWaySync: {enabled: true}` and `webhookSecretRef: {name: github, key: webhook}`, a secret of your own choice.
 2. **Ticketing**, *Connections*, shows the address, which ends with `/hooks/tracker/` and an id.

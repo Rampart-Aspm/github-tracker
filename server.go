@@ -141,6 +141,14 @@ func (s *server) account(ctx context.Context, t *target) string {
 	return who.Slug + "[bot]"
 }
 
+// status is how the issue is, in the words of GitHub's page. Of a closed one that is why: that it is closed is known anyway.
+func (i issue) status() string {
+	if i.State == "closed" && i.StateReason != "" {
+		return strings.ReplaceAll(i.StateReason, "_", " ")
+	}
+	return i.State
+}
+
 type issue struct {
 	ID          int64           `json:"id"`
 	Number      int             `json:"number"`
@@ -374,7 +382,7 @@ func (s *server) state(ctx context.Context, t *target, ticket string) (*trackerv
 	if err != nil {
 		return nil, err
 	}
-	out := &trackerv1.PolledTicketState{TicketRef: ticket, ExternalStatus: i.State, Closed: i.State == "closed", UpdatedAtRfc3339: i.UpdatedAt, Category: "todo", TicketUrl: i.HTMLURL}
+	out := &trackerv1.PolledTicketState{TicketRef: ticket, ExternalStatus: i.status(), Closed: i.State == "closed", UpdatedAtRfc3339: i.UpdatedAt, Category: "todo", TicketUrl: i.HTMLURL}
 	if i.ID != 0 {
 		out.PlatformId = strconv.FormatInt(i.ID, 10)
 	}
@@ -433,6 +441,8 @@ func (s *server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequ
 		out.EventAction, out.Resolution = p.Action, p.Issue.StateReason
 	case event == "issue_comment" && p.Action == "created":
 		out.EventAction, out.Comment = "commented", cut(p.Comment.Body, 4000)
+	case event == "issues" && (slices.Contains([]string{"assigned", "unassigned", "transferred", "deleted"}, p.Action) || p.Issue.State == "closed" && (p.Action == "labeled" || p.Action == "unlabeled")):
+		// Nothing to do by itself, and Rampart reads the issue again: who has it, where it is, and, by its labels, why it is closed.
 	default:
 		return out, nil
 	}
