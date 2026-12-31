@@ -10,7 +10,7 @@ out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 
 for shape in cluster namespace; do
   helm lint --strict "$chart" -f "$chart/ci/$shape-values.yaml" >/dev/null
-  helm template r "$chart" -n tools -f "$chart/ci/$shape-values.yaml" > "$out/$shape.yaml"
+  helm template r "$chart" -n "$([ $shape = namespace ] && echo acme || echo tools)" -f "$chart/ci/$shape-values.yaml" > "$out/$shape.yaml"
 done
 helm template r "$chart" -n tools --set tracker.enabled=false --set replicaCount=3 > "$out/bare.yaml"
 
@@ -45,9 +45,10 @@ assert na['metadata']['namespace'] == 'acme' and na['metadata']['name'] == 'gith
 for ds, a in ((cluster, ca), (ns, na)):
     check(a['spec'], crd_spec(a['kind']), a['kind'] + '.spec')
     s = a['spec']
-    assert s['protocol'] == 'grpc' and s['service']['namespace'] == 'tools' and s['service']['port'] == 50051 and s['enabled'] is True and s['timeoutSeconds'] == 30
+    assert s['protocol'] == 'grpc' and s['service']['namespace'] == ('tools' if a is ca else 'acme') and s['service']['port'] == 50051 and s['enabled'] is True and s['timeoutSeconds'] == 30
     assert s['service']['name'] == one(ds, 'Service')['metadata']['name'], 'the resource must name the Service the chart creates'
-assert 'tls' not in ca['spec'] and na['spec']['tls'] == {'insecure': False}, 'Rampart must be told to use TLS when the service does'
+# Rampart uses TLS unless it is told not to, and refuses a tenant's tracker whose Service is in another namespace
+assert ca['spec']['tls'] == {'insecure': True} and na['spec']['tls'] == {'insecure': False}, 'Rampart must be told what the service speaks'
 
 for name, ds in (('cluster', cluster), ('namespace', ns), ('bare', bare)):
     p = one(ds, 'Deployment')['spec']['template']['spec']; c = p['containers'][0]
@@ -78,7 +79,7 @@ refuse() { # refuse <why> <args...>: rendering must fail
   if helm template r "$chart" "$@" >/dev/null 2>&1; then echo "chart accepted: $why" >&2; exit 1; fi
   n=$((n+1))
 }
-refuse "scope namespace without a namespace" --set tracker.scope=namespace
+refuse "a namespace that is not the release's" --set tracker.scope=namespace --set tracker.namespace=acme
 refuse "an unknown scope"                    --set tracker.scope=tenant
 refuse "a timeout of nothing"                --set tracker.timeoutSeconds=0
 refuse "a misspelled key"                    --set tracker.namespce=acme

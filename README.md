@@ -18,7 +18,7 @@ installs it and tells Rampart about it.
 helm install rampart-tracker-github oci://ghcr.io/rampart-aspm/charts/rampart-tracker-github --version 0.1.0 -n tools --create-namespace --set tracker.name=github
 ```
 
-This creates a `ClusterExternalTracker`, for every tenant. For one tenant, add `--set tracker.scope=namespace --set tracker.namespace=acme`. The
+This creates a `ClusterExternalTracker`, for every tenant. For one tenant, install it in that tenant's namespace with `--set tracker.scope=namespace`, and write `scope: tenant` below. The
 [chart's README](charts/rampart-tracker-github/README.md) has the other values.
 
 A tenant then connects its repository:

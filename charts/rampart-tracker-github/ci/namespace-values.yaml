@@ -1,7 +1,6 @@
 # One tenant's namespace, a network policy, a proxy and TLS: what CI renders and checks.
 tracker:
   scope: namespace
-  namespace: acme
   name: github
 networkPolicy:
   enabled: true

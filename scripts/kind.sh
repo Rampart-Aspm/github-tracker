@@ -14,21 +14,28 @@ case "$server" in https://127.0.0.1:*|https://localhost:*) ;; *) echo "refusing 
 
 forward=
 trap '[ -z "$forward" ] || kill "$forward" 2>/dev/null || true' EXIT
-trap 'kubectl -n tools get all,events 2>&1 | tail -40; kubectl -n tools logs --all-containers --prefix -l app.kubernetes.io/part-of=rampart --tail=40 2>&1 | tail -40' ERR
-common=(--namespace tools --set "image.repository=${IMAGE%:*}" --set "image.tag=${IMAGE##*:}" --set image.pullPolicy=Never --wait --timeout 3m)
+diagnostics() {
+  local n
+  for n in tools acme; do
+    kubectl -n "$n" get all,events 2>&1 | tail -30
+    kubectl -n "$n" logs --prefix -l app.kubernetes.io/name=rampart-tracker-github --tail=40 2>&1 | tail -40
+  done
+}
+trap diagnostics ERR
+common=(--set "image.repository=${IMAGE%:*}" --set "image.tag=${IMAGE##*:}" --set image.pullPolicy=Never --wait --timeout 3m)
 
 kubectl create namespace tools
 kubectl create namespace acme
 kubectl apply --server-side -f "$here/testdata/crds"
 kubectl wait --for=condition=Established crd/clusterexternaltrackers.rampart.aspm.dev crd/externaltrackers.rampart.aspm.dev --timeout=60s
 
-helm install every "$chart" "${common[@]}" --set fullnameOverride=every
-helm install one "$chart" "${common[@]}" --set fullnameOverride=one --set tracker.scope=namespace --set tracker.namespace=acme --set replicaCount=2
+helm install every "$chart" -n tools "${common[@]}" --set fullnameOverride=every
+helm install one "$chart" -n acme "${common[@]}" --set fullnameOverride=one --set tracker.scope=namespace --set replicaCount=2
 kubectl get clusterexternaltracker every -o jsonpath='{.spec}{"\n"}'
 kubectl -n acme get externaltracker one -o jsonpath='{.spec}{"\n"}'
 
-for name in every one; do
-  kubectl -n tools port-forward "svc/$name" 50551:50051 >/dev/null & forward=$!
+for at in tools/every acme/one; do
+  kubectl -n "${at%/*}" port-forward "svc/${at#*/}" 50551:50051 >/dev/null & forward=$!
   for _ in $(seq 1 30); do (exec 3<>/dev/tcp/127.0.0.1/50551) 2>/dev/null && break; sleep 1; done
   (cd "$here" && LIVE_ADDR=127.0.0.1:50551 go test -tags live -run TestSmoke -v -count=1 .)
   kill "$forward"; wait "$forward" 2>/dev/null || true; forward=

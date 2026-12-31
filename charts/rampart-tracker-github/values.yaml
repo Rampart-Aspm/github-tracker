@@ -10,10 +10,10 @@ imagePullSecrets: []
 # The resource that tells Rampart this tracker exists. The repository and the token are not here: each tenant names them in its TicketTracker.
 tracker:
   enabled: true
-  # cluster: a ClusterExternalTracker, for every tenant. namespace: an ExternalTracker in `namespace`, for the tenant that owns it.
+  # cluster: a ClusterExternalTracker, for every tenant. namespace: an ExternalTracker for one tenant. Install the chart in that tenant's namespace:
+  # Rampart lets a tenant's tracker name only a Service of its own namespace.
   scope: cluster
   name: ""           # empty: the release's full name
-  namespace: ""      # required with scope namespace
   timeoutSeconds: 30 # how long Rampart waits for one answer
 
 service:
@@ -44,7 +44,7 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# Rampart sends the tenant's token with each call, and without TLS unless `tls` is set: keep the service inside the cluster. With this on, only
+# Rampart sends the tenant's token with each call, in clear text unless `tls` is set: keep the service inside the cluster. With this on, only
 # `ingressFrom` may reach it, and it may reach DNS and HTTPS, and what egressExtra adds (a proxy on another port).
 networkPolicy:
   enabled: false

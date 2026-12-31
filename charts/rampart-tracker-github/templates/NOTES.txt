@@ -2,7 +2,7 @@ The GitHub tracker is installed in {{ .Release.Namespace }} as {{ include "track
 {{- $name := .Values.tracker.name | default (include "tracker.fullname" .) }}
 {{- if .Values.tracker.enabled }}
 
-Rampart was told about it with {{ if eq .Values.tracker.scope "cluster" }}the ClusterExternalTracker{{ else }}the ExternalTracker in {{ .Values.tracker.namespace }}{{ end }} {{ $name }}. A tenant uses it with a TicketTracker in its namespace:
+Rampart was told about it with {{ if eq .Values.tracker.scope "cluster" }}the ClusterExternalTracker{{ else }}the ExternalTracker in this namespace{{ end }} {{ $name }}. A tenant uses it with a TicketTracker in its namespace:
 
   apiVersion: rampart.aspm.dev/v1alpha1
   kind: TicketTracker
