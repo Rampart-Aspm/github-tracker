@@ -1,0 +1,20 @@
+# Does nothing but wait. The live test (live_test.go) starts it from Rampart's page of workflows, stops it, runs it again and stops it again.
+name: Probe
+run-name: ${{ inputs.mark }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mark:
+        description: How the test finds its run
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: sleep 240

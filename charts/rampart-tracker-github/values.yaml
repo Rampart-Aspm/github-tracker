@@ -1,0 +1,57 @@
+replicaCount: 1      # it stores nothing, so more than one works
+fullnameOverride: "" # empty: the release's name and the chart's
+
+image:
+  repository: ghcr.io/rampart-aspm/trackers/github
+  tag: ""            # empty: the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The resource that tells Rampart this tracker exists. The repository and the token are not here: each tenant names them in its TicketTracker.
+tracker:
+  enabled: true
+  # cluster: a ClusterExternalTracker, for every tenant. namespace: an ExternalTracker in `namespace`, for the tenant that owns it.
+  scope: cluster
+  name: ""           # empty: the release's full name
+  namespace: ""      # required with scope namespace
+  timeoutSeconds: 30 # how long Rampart waits for one answer
+
+service:
+  port: 50051
+
+# More environment variables, for example a proxy (HTTPS_PROXY, NO_PROXY) or the certificate authority of a GitHub Enterprise Server (SSL_CERT_FILE,
+# with extraVolumes and extraVolumeMounts).
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 128Mi}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Rampart sends the tenant's token with each call, and without TLS unless `tls` is set: keep the service inside the cluster. With this on, only
+# `ingressFrom` may reach it, and it may reach DNS and HTTPS, and what egressExtra adds (a proxy on another port).
+networkPolicy:
+  enabled: false
+  ingressFrom: []    # NetworkPolicy peers, for example the namespace Rampart runs in
+  egressExtra: []
+
+# Serve gRPC over TLS (a Secret of type kubernetes.io/tls). The resource then tells Rampart to use TLS, and Rampart accepts only a certificate of a
+# public authority.
+tls:
+  secretName: ""

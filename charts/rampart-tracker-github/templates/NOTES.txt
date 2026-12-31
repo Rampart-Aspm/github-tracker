@@ -1,0 +1,17 @@
+The GitHub tracker is installed in {{ .Release.Namespace }} as {{ include "tracker.fullname" . }}:{{ .Values.service.port }} (gRPC).
+{{- $name := .Values.tracker.name | default (include "tracker.fullname" .) }}
+{{- if .Values.tracker.enabled }}
+
+Rampart was told about it with {{ if eq .Values.tracker.scope "cluster" }}the ClusterExternalTracker{{ else }}the ExternalTracker in {{ .Values.tracker.namespace }}{{ end }} {{ $name }}. A tenant uses it with a TicketTracker in its namespace:
+
+  apiVersion: rampart.aspm.dev/v1alpha1
+  kind: TicketTracker
+  metadata: {name: github}
+  spec:
+    trackerRef: {scope: {{ ternary "cluster" "tenant" (eq .Values.tracker.scope "cluster") }}, name: {{ $name }}}
+    config: {repository: OWNER/NAME}
+    credentialsSecretRef: {name: github, key: token}
+{{- else }}
+
+No resource was created (tracker.enabled=false): create a ClusterExternalTracker or ExternalTracker that points at the Service above.
+{{- end }}

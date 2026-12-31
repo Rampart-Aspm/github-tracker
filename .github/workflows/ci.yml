@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  schedule:
+    - cron: "40 5 * * 1"   # GitHub changes without this repository changing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: "Go: format, vet, lint, tests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./... && go vet -tags live ./...
+      - name: golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint run --build-tags live ./...
+      - name: "Tests (the race detector)"
+        run: go test -race -count=1 -cover ./...
+      - run: shellcheck -S warning scripts/*.sh
+
+  chart:
+    name: The chart renders and refuses what cannot work
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+      - run: scripts/check-chart.sh
+
+  contract:
+    name: The vendored contract is Rampart's
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check-contract.sh
+        env:
+          RAMPART_REF: ${{ vars.RAMPART_REF || 'main' }}
+
+  image:
+    name: The image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t github-tracker:ci .
+      - run: docker save github-tracker:ci | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  kind:
+    name: The chart installs, for every tenant and for one
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: github-tracker
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz && kind load docker-image github-tracker:ci --name github-tracker
+      - run: scripts/kind.sh
+        env:
+          IMAGE: github-tracker:ci
+
+  # Opens a real issue in this repository, finds it, comments, closes, opens again and closes. Starts, stops and repeats the workflow Probe. A pull
+  # request from a fork has a token that may only read, so it is left out there.
+  live:
+    name: On the real GitHub
+    needs: image
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - name: Start the container as Kubernetes does
+        run: docker run -d --name tracker --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m -p 127.0.0.1:50051:50051 github-tracker:ci
+      - name: The tests
+        run: |
+          LIVE_EMAIL="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq 'select(.author.type == "User") | .commit.author.email')"
+          echo "::add-mask::$LIVE_EMAIL"
+          export LIVE_EMAIL
+          go test -tags live -v -count=1 -timeout 15m .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_TOKEN: ${{ github.token }}
+          LIVE_ADDR: 127.0.0.1:50051
+          LIVE_REPO: ${{ github.repository }}
+          LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: What the container wrote
+        if: always()
+        run: docker logs tracker

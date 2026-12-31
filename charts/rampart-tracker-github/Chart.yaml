@@ -1,0 +1,13 @@
+apiVersion: v2
+name: rampart-tracker-github
+description: "A Rampart ticket tracker for GitHub: it opens and controls GitHub issues, and shows and runs the workflows of GitHub Actions. With the ClusterExternalTracker or ExternalTracker that tells Rampart about it."
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [rampart, aspm, ticketing, github, github-issues, github-actions, grpc]
+home: https://github.com/Rampart-Aspm/github-tracker
+sources:
+  - https://github.com/Rampart-Aspm/github-tracker
+annotations:
+  rampart.aspm.dev/needs-crds: "ClusterExternalTracker ExternalTracker"
