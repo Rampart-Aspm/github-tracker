@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	trackerv1 "github.com/rampart-aspm/github-tracker/api/tracker/v1"
@@ -35,16 +36,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 
 // settings are spec.config of the TicketTracker.
 type settings struct {
-	Repository     string      `json:"repository"` // owner/name
-	Owner          string      `json:"owner"`      // the older way to write it
-	Repo           string      `json:"repo"`
-	APIBaseURL     string      `json:"apiBaseUrl"`
-	AllowPublic    bool        `json:"allowPublic"`
-	Labels         []string    `json:"labels"`
-	Type           string      `json:"type"`      // of every issue, by its name
-	Milestone      int         `json:"milestone"` // of every issue, by its number
-	AppID          json.Number `json:"appId"`
-	InstallationID json.Number `json:"installationId"`
+	Repository  string   `json:"repository"` // owner/name
+	Owner       string   `json:"owner"`      // the older way to write it
+	Repo        string   `json:"repo"`
+	APIBaseURL  string   `json:"apiBaseUrl"`
+	AllowPublic bool     `json:"allowPublic"`
+	Labels      []string `json:"labels"`
+	Type        string   `json:"type"`      // of every issue, by its name
+	Milestone   int      `json:"milestone"` // of every issue, by its number
+	// CloseReasons says what a label means on an issue that is closed: "accepted": "wont_do".
+	CloseReasons   map[string]string `json:"closeReasons"`
+	AppID          json.Number       `json:"appId"`
+	InstallationID json.Number       `json:"installationId"`
 }
 
 // target is one tenant's GitHub: where its tickets go and how it signs in.
@@ -55,6 +58,7 @@ type target struct {
 	labels      []string
 	kind        string
 	milestone   int
+	reasons     map[string]string // the name of a label, in small letters → why
 	token       string
 	app         *app
 }
@@ -93,6 +97,13 @@ func parseTarget(t *trackerv1.TargetContext) (*target, error) {
 		if l = strings.TrimSpace(l); l != "" && len([]rune(l)) <= 50 {
 			out.labels = append(out.labels, l)
 		}
+	}
+	out.reasons = map[string]string{}
+	for label, why := range s.CloseReasons {
+		if !slices.Contains(reasons, why) {
+			return nil, fmt.Errorf("spec.config.closeReasons: %q is %q, and it can be %s", label, why, strings.Join(reasons, ", "))
+		}
+		out.reasons[plainLabel(label)] = why
 	}
 	for _, name := range []string{"token", "credentials"} {
 		if out.token == "" {

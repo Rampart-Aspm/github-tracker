@@ -80,7 +80,27 @@ Labels and assignees need an account that may push. For another one GitHub leave
 | `allowPublic` | `true` opens tickets in public repositories. Without it they are refused, because everybody could read which vulnerabilities are open. |
 | `type`, `milestone` | The type (its name) and the milestone (its number) of every ticket. Both must exist in each repository that gets tickets. |
 | `apiBaseUrl` | For GitHub Enterprise Server: `https://HOST/api/v3`. |
+| `closeReasons` | What a label means on an issue that is closed: `{accepted: wont_do, noise: false_positive}`. The values are `fixed`, `wont_do`, `false_positive`, `not_affected`, `duplicate` and `other`. |
 | `appId`, `installationId` | A GitHub App. The installation is looked up when it is left out. |
+
+## What comes back, and the webhook
+
+Rampart reads its open issues every 15 minutes: whether one was closed and why, opened again, moved or deleted, and who has it. Nothing has to be set up for that. With a webhook it reads an
+issue as soon as it changes:
+
+1. Add to the `TicketTracker`: `twoWaySync: {enabled: true}` and `webhookSecretRef: {name: github, key: webhook}`, a secret of your own choice.
+2. **Ticketing**, *Connections*, shows the address, which ends with `/hooks/tracker/` and an id.
+3. In the repository or the organization: *Settings*, *Webhooks*. Give it the address and the secret, and the event *Issues*. GitHub must reach the address over https.
+
+*Connections* says when the last message came, and why one was refused.
+
+| Closed on GitHub | Rampart |
+|---|---|
+| as completed, or as a duplicate | waits for the next scan. When it still finds the fault, the issue is opened again |
+| as not planned, or with the label `wontfix` | asks for an acceptance of the risk |
+| with the label `false positive` or `not affected` | asks a person to look |
+
+A label counts before the way in which the issue was closed, because GitHub knows only three. Labels of your own go into `closeReasons`.
 
 ## The screen
 
@@ -135,5 +155,5 @@ it is empty).
 
 ### Not done yet
 
-- Rampart does not receive webhooks for a `TicketTracker` yet, and does not ask for the state of tickets. The service answers both (`ParseWebhook`, `PollStates`).
+- A running Rampart has not called this service yet. Its tests call it as Rampart does.
 - Never tried with a GitHub App of a real organization, nor with a GitHub Enterprise Server. The tests check both against the stand-in only.

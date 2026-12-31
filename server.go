@@ -35,6 +35,7 @@ const configSchema = `{"type":"object","properties":{` +
 	`"labels":{"type":"array","items":{"type":"string"},"description":"More labels for every ticket"},` +
 	`"type":{"type":"string","description":"The type of every issue, by its name"},` +
 	`"milestone":{"type":"integer","description":"The milestone of every issue, by its number"},` +
+	`"closeReasons":{"type":"object","additionalProperties":{"enum":["fixed","wont_do","false_positive","not_affected","duplicate","other"]},"description":"What a label means on an issue that is closed, as accepted: wont_do"},` +
 	`"appId":{"type":["integer","string"],"description":"Of a GitHub App, instead of a token"},` +
 	`"installationId":{"type":["integer","string"],"description":"Of that App. Empty: it is looked up"},` +
 	`"owner":{"type":"string"},"repo":{"type":"string"}},` +
@@ -141,6 +142,7 @@ func (s *server) account(ctx context.Context, t *target) string {
 }
 
 type issue struct {
+	ID          int64           `json:"id"`
 	Number      int             `json:"number"`
 	Title       string          `json:"title"`
 	HTMLURL     string          `json:"html_url"`
@@ -151,7 +153,10 @@ type issue struct {
 	UpdatedAt   string          `json:"updated_at"`
 	RepoURL     string          `json:"repository_url"`
 	PullRequest json.RawMessage `json:"pull_request"`
-	Assignees   []struct {
+	ClosedBy    struct {
+		Login string `json:"login"`
+	} `json:"closed_by"`
+	Assignees []struct {
 		Login string `json:"login"`
 	} `json:"assignees"`
 	Labels []struct {
@@ -356,7 +361,7 @@ func (s *server) PollStates(ctx context.Context, req *trackerv1.PollStatesReques
 }
 
 func (s *server) state(ctx context.Context, t *target, ticket string) (*trackerv1.PolledTicketState, error) {
-	missing := &trackerv1.PolledTicketState{TicketRef: ticket, ExternalStatus: "missing"}
+	missing := &trackerv1.PolledTicketState{TicketRef: ticket, Missing: true}
 	repo, n, err := parseRef(t, ticket)
 	if err != nil {
 		return missing, nil
@@ -369,7 +374,23 @@ func (s *server) state(ctx context.Context, t *target, ticket string) (*trackerv
 	if err != nil {
 		return nil, err
 	}
-	return &trackerv1.PolledTicketState{TicketRef: ticket, ExternalStatus: i.State, Closed: i.State == "closed", Resolution: i.StateReason, UpdatedAtRfc3339: i.UpdatedAt}, nil
+	out := &trackerv1.PolledTicketState{TicketRef: ticket, ExternalStatus: i.State, Closed: i.State == "closed", UpdatedAtRfc3339: i.UpdatedAt, Category: "todo", TicketUrl: i.HTMLURL}
+	if i.ID != 0 {
+		out.PlatformId = strconv.FormatInt(i.ID, 10)
+	}
+	if out.Closed {
+		out.Category, out.Resolution, out.Reason, out.ClosedByName = "done", i.StateReason, t.reason(i), i.ClosedBy.Login
+	}
+	var who []string
+	for _, a := range i.Assignees {
+		who = append(who, a.Login)
+	}
+	out.AssigneeName = strings.Join(who, ", ")
+	// GitHub answered for another address: the issue was moved, or its repository was renamed.
+	if _, now, found := strings.Cut(i.RepoURL, "/repos/"); found && validRepo(now) && i.Number > 0 && !strings.EqualFold(ref(now, i.Number), ref(repo, n)) {
+		out.CurrentRef = ref(now, i.Number)
+	}
+	return out, nil
 }
 
 // ParseWebhook reads a message of GitHub. Without a secret nothing proves where it comes from, so it is refused.

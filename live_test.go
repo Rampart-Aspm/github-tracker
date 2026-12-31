@@ -148,12 +148,12 @@ func TestLiveIssue(t *testing.T) {
 	ok(t, err, act.GetError())
 
 	shut()
-	if s := state(); !s.GetClosed() || s.GetResolution() != "completed" {
+	if s := state(); !s.GetClosed() || s.GetResolution() != "completed" || s.GetCategory() != "done" || s.GetReason() != fixed || s.GetClosedByName() == "" || s.GetCurrentRef() != "" || s.GetPlatformId() == "" {
 		t.Fatalf("closed: %v", s)
 	}
 	re, err := c.Reopen(soon(t), &trackerv1.ReopenRequest{Target: target, TicketRef: ref})
 	ok(t, err, re.GetError())
-	if s := state(); s.GetClosed() || s.GetExternalStatus() != "open" {
+	if s := state(); s.GetClosed() || s.GetExternalStatus() != "open" || s.GetCategory() != "todo" || s.GetReason() != "" || s.GetTicketUrl() != made.GetTicketUrl() {
 		t.Fatalf("reopened: %v", s)
 	}
 
