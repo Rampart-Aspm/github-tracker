@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -123,7 +124,7 @@ func (c *client) list(ctx context.Context, t *target, path string, out any) erro
 	if err != nil {
 		return err
 	}
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(t.api+"\x00"+token+"\x00"+path)))
+	key := signedIn(t, token) + path
 	c.mu.Lock()
 	k, ok := c.kept[key]
 	c.mu.Unlock()
@@ -144,6 +145,23 @@ func (c *client) list(ctx context.Context, t *target, path string, out any) erro
 		return fmt.Errorf("github GET %s gave an answer that cannot be read", path)
 	}
 	return nil
+}
+
+// signedIn names a tenant's GitHub and account, without holding the token.
+func signedIn(t *target, token string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(t.api+"\x00"+token)))
+}
+
+// forget drops what was kept for this sign-in: somebody who corrected something in GitHub and tries again wants to see it.
+func (c *client) forget(ctx context.Context, t *target) {
+	token, err := c.tokenOf(ctx, t)
+	if err != nil {
+		return // the call that follows says why
+	}
+	mine := signedIn(t, token)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.kept, func(k string, _ keptAnswer) bool { return strings.HasPrefix(k, mine) })
 }
 
 func (c *client) send(ctx context.Context, api, auth, method, path string, body any) ([]byte, error) {

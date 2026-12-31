@@ -306,7 +306,7 @@ func (s *server) plan(ctx context.Context, t *target, iss *trackerv1.IssuePayloa
 		d.fields["assignees"] = []string{who}
 		show("Assignee", who, iss.GetOwnerEmail())
 	} else {
-		d.notes = append(d.notes, note)
+		d.notes = append(d.notes, note+", so the ticket has no assignee.")
 	}
 
 	kind, milestone := t.kind, t.milestone
@@ -337,16 +337,16 @@ func (s *server) plan(ctx context.Context, t *target, iss *trackerv1.IssuePayloa
 	return d, nil
 }
 
-// assignee is who gets the ticket, or a sentence that says why nobody does.
+// assignee is who gets the ticket, or why nobody does.
 func (s *server) assignee(ctx context.Context, t *target, repo string, iss *trackerv1.IssuePayload) (login, note string, err error) {
 	owner := iss.GetOwnerEmail()
 	login, decided := iss.GetMapped()["person"]
 	switch {
 	case login != "":
 	case owner == "":
-		return "", "Nobody in Rampart owns this finding, so the ticket has no assignee.", nil
+		return "", "Nobody in Rampart owns this finding", nil
 	case decided:
-		return "", "Nobody was chosen for " + owner + ", so the ticket has no assignee.", nil
+		return "", "Nobody was chosen for " + owner + "", nil
 	default:
 		if login, _, err = s.accountOf(ctx, t, repo, owner); err != nil {
 			return "", "", err
@@ -357,13 +357,13 @@ func (s *server) assignee(ctx context.Context, t *target, repo string, iss *trac
 			}
 		}
 		if login == "" {
-			return "", "No account was found for " + owner + ", so the ticket has no assignee.", nil
+			return "", "No account was found for " + owner + "", nil
 		}
 	}
 	// GitHub refuses the whole issue for an assignee who may not have it.
 	err = s.gh.do(ctx, t, http.MethodGet, "/repos/"+repo+"/assignees/"+url.PathEscape(login), nil, nil)
 	if err != nil && unanswered(err) {
-		return "", login + " cannot be assigned in " + repo + ", so the ticket has no assignee.", nil
+		return "", login + " cannot be assigned in " + repo + "", nil
 	}
 	return login, "", err
 }

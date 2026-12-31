@@ -60,7 +60,7 @@ func (s *server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 	return &trackerv1.GetMetadataResponse{
 		Provider: "github", DisplayName: "GitHub Issues", Version: version,
 		Description:      "Opens and controls GitHub issues, and shows and runs the workflows of GitHub Actions.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "poll", "two_way_webhook", "screen", "pages"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "find_ticket", "assign", "poll", "two_way_webhook", "screen", "pages"},
 		ConfigSchemaJson: configSchema,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "credentials", Holds: "A GitHub token that may write issues", Purpose: "Signs in to the GitHub API. Not needed with a GitHub App"},
@@ -111,6 +111,7 @@ func (s *server) Check(ctx context.Context, req *trackerv1.CheckRequest) (*track
 	if err != nil {
 		return &trackerv1.CheckResponse{Error: badRequest(err.Error())}, nil
 	}
+	s.gh.forget(ctx, t)
 	var r repository
 	if err := s.gh.do(ctx, t, http.MethodGet, "/repos/"+t.repo, nil, &r); err != nil {
 		return &trackerv1.CheckResponse{Error: callError(err, false)}, nil
@@ -389,11 +390,7 @@ func (s *server) state(ctx context.Context, t *target, ticket string) (*trackerv
 	if out.Closed {
 		out.Category, out.Resolution, out.Reason, out.ClosedByName = "done", i.StateReason, t.reason(i), i.ClosedBy.Login
 	}
-	var who []string
-	for _, a := range i.Assignees {
-		who = append(who, a.Login)
-	}
-	out.AssigneeName = strings.Join(who, ", ")
+	out.AssigneeName = strings.Join(i.people(), ", ")
 	// GitHub answered for another address: the issue was moved, or its repository was renamed.
 	if _, now, found := strings.Cut(i.RepoURL, "/repos/"); found && validRepo(now) && i.Number > 0 && !strings.EqualFold(ref(now, i.Number), ref(repo, n)) {
 		out.CurrentRef = ref(now, i.Number)

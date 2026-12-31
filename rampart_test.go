@@ -37,7 +37,7 @@ type rampart struct {
 	csrf string
 }
 
-func (r *rampart) do(method, path, kind string, body io.Reader, out any) {
+func (r *rampart) send(method, path, kind string, body io.Reader) (int, []byte) {
 	r.t.Helper()
 	req, err := http.NewRequestWithContext(soon(r.t), method, rampartAt+path, body)
 	if err != nil {
@@ -51,14 +51,28 @@ func (r *rampart) do(method, path, kind string, body io.Reader, out any) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		r.t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, cut(string(got), 600))
+	return resp.StatusCode, got
+}
+
+func (r *rampart) do(method, path, kind string, body io.Reader, out any) {
+	r.t.Helper()
+	code, got := r.send(method, path, kind, body)
+	if code >= 300 {
+		r.t.Fatalf("%s %s: %d %s", method, path, code, cut(string(got), 600))
 	}
 	if out != nil {
 		if err := json.Unmarshal(got, out); err != nil {
 			r.t.Fatalf("%s %s: %v: %s", method, path, err, cut(string(got), 600))
 		}
 	}
+}
+
+// post presses a button of the page. It gives what Rampart answers, whatever that is.
+func (r *rampart) post(path string, body any) (int, string) {
+	r.t.Helper()
+	raw, _ := json.Marshal(body)
+	code, got := r.send("POST", path, "application/json", bytes.NewReader(raw))
+	return code, string(got)
 }
 
 func (r *rampart) get(path string, out any) {
@@ -124,6 +138,7 @@ func (r *rampart) findings() map[string]itsFinding {
 }
 
 type itsTicket struct {
+	ID         string `json:"id"`
 	Ref        string `json:"external_ref"`
 	URL        string `json:"url"`
 	State      string `json:"state"`
@@ -185,6 +200,18 @@ func (r *rampart) tracker() (itsState, string) {
 		}
 	}
 	return s, ""
+}
+
+// member puts a person into the tenant, who would otherwise come by signing in at the company.
+func member(t *testing.T, email string) {
+	t.Helper()
+	sql := fmt.Sprintf(`WITH u AS (INSERT INTO app_user (id, issuer, subject, email, display_name) VALUES (gen_random_uuid(), 'test', '%[1]s', '%[1]s', '%[1]s') RETURNING id)
+		INSERT INTO tenant_member (tenant_id, user_id, role) SELECT t.id, u.id, 'triager' FROM tenant t, u`, email)
+	c := exec.CommandContext(soon(t), "docker", "exec", "-i", "rampart-db", "psql", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "25432", "-U", "rampart_owner", "-d", "rampart")
+	c.Stdin = strings.NewReader(sql)
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 }
 
 // apply gives the kind cluster of scripts/rampart.sh a resource, and no other cluster.
@@ -277,10 +304,10 @@ func TestRampartWithGitHub(t *testing.T) {
 	r := signIn(t)
 	// The issues are public and stay in the list, so their titles say what they are.
 	name := func(s string) string { return "Test of CI with Rampart, " + s }
-	old, fixedLater, accepted, saidDone := name("older than the connection"), name("fixed later"), name("not planned"), name("called done too early")
+	old, known, fixedLater, accepted, saidDone := name("older than the connection"), name("known on GitHub"), name("fixed later"), name("not planned"), name("called done too early")
 
-	r.scan(old)
-	until(t, "the first report is read", 2*time.Minute, func() bool { return r.findings()[old].State == "open" })
+	r.scan(old, known)
+	until(t, "the first report is read", 2*time.Minute, func() bool { return r.findings()[known].State == "open" })
 	secret(t, os.Getenv("LIVE_TOKEN"))
 	apply(t, map[string]any{"apiVersion": "rampart.aspm.dev/v1alpha1", "kind": "TicketTracker", "metadata": map[string]string{"name": "github"}, "spec": map[string]any{
 		"enabled": true, "trackerRef": map[string]string{"scope": "cluster", "name": "container"}, "config": map[string]any{"repository": repo, "allowPublic": true},
@@ -318,7 +345,7 @@ func TestRampartWithGitHub(t *testing.T) {
 		}
 	})
 
-	r.scan(old, fixedLater, accepted, saidDone)
+	r.scan(old, known, fixedLater, accepted, saidDone)
 	refs := map[string]string{}
 	for _, f := range []string{fixedLater, accepted, saidDone} {
 		until(t, f+": it has a ticket", soonEnough, func() bool { refs[f] = r.ticket(f).Ref; return refs[f] != "" })
@@ -335,17 +362,61 @@ func TestRampartWithGitHub(t *testing.T) {
 		t.Errorf("the old finding has %+v", tk)
 	}
 
-	// A person wants a ticket for the old one too.
-	ask, _ := json.Marshal(map[string][]string{"ids": {r.findings()[old].ID, r.findings()[saidDone].ID}})
-	var asked struct {
-		Asked     int
-		HasTicket int `json:"has_ticket"`
+	// A person works on tickets in Rampart: asks for one, links one that is there, comments on it and gives it away.
+	ids := func(titles ...string) (out []string) {
+		all := r.findings()
+		for _, x := range titles {
+			out = append(out, all[x].ID)
+		}
+		return out
 	}
-	r.do("POST", "/api/v1/tickets", "application/json", bytes.NewReader(ask), &asked)
-	if asked.Asked != 1 || asked.HasTicket != 1 {
-		t.Errorf("asked for tickets: %+v", asked)
+	if code, got := r.post("/api/v1/tickets", map[string]any{"ids": ids(old, saidDone)}); code != 200 || !strings.Contains(got, `"asked":1`) || !strings.Contains(got, `"has_ticket":1`) {
+		t.Errorf("asked for tickets: %d %s", code, got)
 	}
 	until(t, "the old finding has the ticket that was asked for", soonEnough, func() bool { return r.ticket(old).Ref != "" })
+
+	link := func(text string) (int, string) {
+		return r.post("/api/v1/tickets/link", map[string]any{"ticket": text, "ids": ids(known, saidDone)})
+	}
+	for _, text := range []string{"octocat/Hello-World#1", "https://github.com/octocat/Hello-World/issues/1"} {
+		if code, got := link(text); code != 404 || !strings.Contains(got, "octocat/Hello-World is not a repository of this connection") {
+			t.Errorf("%s, of another repository: %d %s", text, code, got)
+		}
+	}
+	if code, got := link("#99999999"); code != 404 {
+		t.Errorf("an issue that is not there: %d %s", code, got)
+	}
+	var byHand issue
+	onGitHub(t, "POST", "/repos/"+repo+"/issues", map[string]string{"title": name("opened by a person"), "body": "Opened by the live test of this repository, and closed by it. Nothing is wrong."}, &byHand)
+	refs[known] = ref(repo, byHand.Number)
+	t.Cleanup(func() {
+		onGitHub(t, "PATCH", pathOf(refs[known]), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
+	})
+	if code, got := link(byHand.HTMLURL); code != 200 || !strings.Contains(got, `"linked":1`) || !strings.Contains(got, `"has_ticket":1`) || !strings.Contains(got, "opened by a person") || strings.Contains(got, "not_told") {
+		t.Errorf("linked: %d %s", code, got)
+	}
+	tk := r.ticket(known)
+	if !strings.EqualFold(tk.Ref, refs[known]) || tk.URL != byHand.HTMLURL {
+		t.Fatalf("the finding has %+v, and not %s", tk, refs[known])
+	}
+	if code, got := r.post("/api/v1/tickets/"+tk.ID+"/comment", map[string]string{"text": "Is anybody on it?"}); code != 204 {
+		t.Errorf("comment: %d %s", code, got)
+	}
+	var said []struct{ Body string }
+	onGitHub(t, "GET", pathOf(refs[known])+"/comments", nil, &said)
+	for _, want := range []string{"linked in Rampart", "Is anybody on it?"} {
+		if !slices.ContainsFunc(said, func(c struct{ Body string }) bool { return strings.Contains(c.Body, want) }) {
+			t.Errorf("no comment on GitHub says %q: %+v", want, said)
+		}
+	}
+	// Nobody real is assigned: GitHub would write to them at each run.
+	member(t, "not-on-github@example.com")
+	if code, got := r.post("/api/v1/tickets/"+tk.ID+"/assign", map[string]string{"email": "not-on-github@example.com"}); code != 422 || !strings.Contains(got, "No account was found for not-on-github@example.com") {
+		t.Errorf("somebody without an account: %d %s", code, got)
+	}
+	if code, got := r.post("/api/v1/tickets/"+tk.ID+"/assign", map[string]string{"email": ""}); code != 200 {
+		t.Errorf("given to nobody: %d %s", code, got)
+	}
 
 	closeByHand(t, hook, refs[accepted], "not_planned")
 	if s, _ := r.tracker(); s.Hook == "" {
@@ -358,8 +429,9 @@ func TestRampartWithGitHub(t *testing.T) {
 
 	closeByHand(t, hook, refs[saidDone], "completed")
 	until(t, "Rampart waits for a scan", soonEnough, func() bool { return r.ticket(saidDone).Answer == "waiting" })
-	r.scan(old, accepted, saidDone) // fixedLater is gone, saidDone is not
+	r.scan(old, accepted, saidDone) // fixedLater and known are gone, saidDone is not
 	until(t, "the issue of the fault that is gone is closed", soonEnough, func() bool { return theIssue(t, refs[fixedLater]).State == "closed" })
+	until(t, "the issue that a person linked is closed", soonEnough, func() bool { return theIssue(t, refs[known]).State == "closed" })
 	until(t, "the issue that was called done is open again", soonEnough, func() bool { return theIssue(t, refs[saidDone]).State == "open" })
 	var comments []struct{ Body string }
 	onGitHub(t, "GET", pathOf(refs[saidDone])+"/comments", nil, &comments)

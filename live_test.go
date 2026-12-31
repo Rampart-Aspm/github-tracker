@@ -128,6 +128,31 @@ func TestLiveIssue(t *testing.T) {
 	until(t, "the ticket is found again", time.Minute, func() bool { return find().GetTicketId() == ref })
 	t.Logf("found again after %s", time.Since(opened).Round(time.Second))
 
+	pasted := func(text string) *trackerv1.FindTicketResponse {
+		r, err := c.FindTicket(soon(t), &trackerv1.FindTicketRequest{Target: target, Text: text})
+		ok(t, err, r.GetError())
+		return r
+	}
+	for _, text := range []string{made.GetTicketUrl(), ref, ref[strings.Index(ref, "#"):]} {
+		if r := pasted(text); !r.GetFound() || r.GetTicketId() != ref || r.GetTicketUrl() != made.GetTicketUrl() || !strings.Contains(r.GetTitle(), iss.GetTitle()) {
+			t.Errorf("%s: %v", text, r)
+		}
+	}
+	for text, why := range map[string]string{"#99999999": "", "#8": "pull request"} { // 8 is one of this repository
+		if repo != "Rampart-Aspm/github-tracker" && why != "" {
+			continue
+		}
+		if r := pasted(text); r.GetFound() || !strings.Contains(r.GetReason(), why) || why == "" && r.GetReason() != "" {
+			t.Errorf("%s: %v", text, r)
+		}
+	}
+	// Nobody real is assigned: GitHub would write to them at each run.
+	for email, assigned := range map[string]bool{"": true, "not-on-github@example.com": false} {
+		if r, err := c.Assign(soon(t), &trackerv1.AssignRequest{Target: target, TicketRef: ref, Email: email}); err != nil || r.GetError() != nil || r.GetAssigned() != assigned || assigned == (r.GetReason() != "") {
+			t.Errorf("given to %q: %v %v", email, r, err)
+		}
+	}
+
 	com, err := c.Comment(soon(t), &trackerv1.CommentRequest{Target: target, TicketRef: ref, Body: "A comment of the live test."})
 	ok(t, err, com.GetError())
 	page := func() *trackerv1.PageRow {
