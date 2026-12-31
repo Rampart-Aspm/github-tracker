@@ -146,7 +146,9 @@ scripts/check-chart.sh       # the chart, and the examples above, against Rampar
 ```
 
 CI also installs the chart on a kind cluster, and runs the image against the **real GitHub**: it opens an issue in this repository, finds it, comments, labels, closes and reopens it,
-and starts, stops and repeats the workflow *Probe*. The closed issues named *Test ticket of CI* come from there.
+and starts, stops and repeats the workflow *Probe*. In a second run a **running Rampart** does the work: findings get issues, an issue that somebody closes reaches the finding, a fault
+that is fixed closes its issue, one that comes back opens it again, and a wrong token loses nothing. The closed issues named *Test ticket of CI* and *Test of CI with Rampart* come
+from there.
 
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).
@@ -155,5 +157,5 @@ it is empty).
 
 ### Not done yet
 
-- A running Rampart has not called this service yet. Its tests call it as Rampart does.
+- GitHub has never sent a webhook to a running Rampart: it cannot reach the machine of CI, so the test sends the message that GitHub would.
 - Never tried with a GitHub App of a real organization, nor with a GitHub Enterprise Server. The tests check both against the stand-in only.

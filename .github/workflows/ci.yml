@@ -124,3 +124,45 @@ jobs:
       - name: What the container wrote
         if: always()
         run: docker logs tracker
+
+  # Rampart opens, closes and reopens real issues in this repository through the container. They are closed at the end.
+  rampart:
+    name: Rampart with the real GitHub
+    needs: image
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - name: Start the container as Kubernetes does
+        run: docker run -d --name tracker --network host -e TRACKER_LISTEN=127.0.0.1:50051 --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m github-tracker:ci
+      - name: Start Rampart
+        run: scripts/rampart.sh
+        env:
+          RAMPART_REF: ${{ vars.RAMPART_REF || 'main' }}
+          RAMPART_PASSWORD_FILE: ${{ runner.temp }}/rampart-password
+      - name: The test
+        run: go test -tags live -run TestRampartWithGitHub -v -count=1 -timeout 45m .
+        env:
+          LIVE_TOKEN: ${{ github.token }}
+          LIVE_REPO: ${{ github.repository }}
+          RAMPART_PASSWORD_FILE: ${{ runner.temp }}/rampart-password
+      - name: What the programs wrote
+        if: failure()
+        run: |
+          docker logs --tail 150 rampart || true
+          docker logs --tail 60 tracker || true
+          kubectl --context kind-rampart get tickettrackers,clusterexternaltrackers -A -o yaml || true
