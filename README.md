@@ -158,6 +158,8 @@ and starts, stops and repeats the workflow *Probe*. In a second run a **running 
 that is fixed closes its issue, one that comes back opens it again, an issue that a person opened is linked and followed, and a wrong token loses nothing. The closed issues named *Test ticket of CI* and *Test of CI with Rampart* come
 from there.
 
+CI also runs the test that every tracker container has to pass, `hack/tracker-check` of Rampart.
+
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).
 

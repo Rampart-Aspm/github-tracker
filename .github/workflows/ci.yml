@@ -121,6 +121,15 @@ jobs:
           LIVE_ADDR: 127.0.0.1:50051
           LIVE_REPO: ${{ github.repository }}
           LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      - name: The test that every tracker container has to pass
+        run: |
+          git clone -q --depth 1 --branch "${{ vars.RAMPART_REF || 'main' }}" https://github.com/taha2samy-3/Rampart "$RUNNER_TEMP/rampart-source"
+          jq -n --arg repo "$GITHUB_REPOSITORY" '{repository: $repo, allowPublic: true}' > "$RUNNER_TEMP/config.json"
+          (umask 077; printf %s "$LIVE_TOKEN" > "$RUNNER_TEMP/token")
+          cd "$RUNNER_TEMP/rampart-source"
+          go run ./hack/tracker-check -addr 127.0.0.1:50051 -config "$RUNNER_TEMP/config.json" -secret "credentials=$RUNNER_TEMP/token" -write -note "Run ${{ github.run_id }}"
+        env:
+          LIVE_TOKEN: ${{ github.token }}
       - name: What the container wrote
         if: always()
         run: docker logs tracker
