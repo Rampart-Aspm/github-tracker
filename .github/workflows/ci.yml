@@ -113,18 +113,12 @@ jobs:
       - name: Start the container as Kubernetes does
         run: docker run -d --name tracker --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m -p 127.0.0.1:50051:50051 github-tracker:ci
       - name: The tests
-        run: |
-          LIVE_EMAIL="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq 'select(.author.type == "User") | .commit.author.email')"
-          echo "::add-mask::$LIVE_EMAIL"
-          export LIVE_EMAIL
-          go test -tags live -v -count=1 -timeout 15m .
+        run: go test -tags live -run "TestSmoke|TestLive" -v -count=1 -timeout 15m .
         env:
-          GH_TOKEN: ${{ github.token }}
           LIVE_TOKEN: ${{ github.token }}
           LIVE_ADDR: 127.0.0.1:50051
           LIVE_REPO: ${{ github.repository }}
           LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: What the container wrote
         if: always()
         run: docker logs tracker

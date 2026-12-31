@@ -109,7 +109,7 @@ Rampart's decision (`integrations.manage`), and Rampart writes each press to its
 ## How it behaves
 
 - **One ticket, once.** The text of each ticket ends with a line that holds its Rampart id. When an answer was lost, that line is looked for before another ticket is opened: first in
-  the newest 100 issues of each repository, because GitHub's search does not know an issue in its first moments, then with the search. It is not a label, because a label for each
+  the newest 100 issues of each repository, because GitHub's search knows a new issue later than its list does, then with the search. It is not a label, because a label for each
   ticket would fill the repository's list of labels.
 - **Nobody is called by accident.** An `@name` in the text of a scanner is broken with an invisible character, or GitHub would write to a stranger who has that name.
 - **A moved repository keeps working.** Its redirect is followed with the same method, and only on the same host. The usual way turns the request that closes an issue into one that

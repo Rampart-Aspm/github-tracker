@@ -98,6 +98,15 @@ func TestLiveIssue(t *testing.T) {
 	iss := &trackerv1.IssuePayload{Title: "Test ticket of CI, run " + os.Getenv("LIVE_RUN"), Description: "Opened by the live test of this repository, and closed by it. Nothing is wrong. Names such as @octocat are not told.",
 		Severity: "low", RiskScore: 1, RiskBand: "low", AppName: "github-tracker", IdempotencyLabel: id}
 	made, err := c.CreateIssue(soon(t), &trackerv1.CreateIssueRequest{Target: target, Issue: iss})
+	for try := 1; try < 3 && err == nil && made.GetError() != nil && !made.GetError().GetFatal(); try++ { // as Rampart does: look first, then again
+		t.Logf("try %d: %v", try, made.GetError())
+		time.Sleep(time.Minute)
+		if r := find(); r.GetFound() {
+			made = &trackerv1.CreateIssueResponse{TicketId: r.GetTicketId(), TicketUrl: r.GetTicketUrl()}
+			break
+		}
+		made, err = c.CreateIssue(soon(t), &trackerv1.CreateIssueRequest{Target: target, Issue: iss})
+	}
 	ok(t, err, made.GetError())
 	ref := made.GetTicketId()
 	t.Logf("opened %s", made.GetTicketUrl())
@@ -114,9 +123,10 @@ func TestLiveIssue(t *testing.T) {
 	if !strings.EqualFold(ref[:strings.Index(ref, "#")], repo) {
 		t.Errorf("ticket %s", ref)
 	}
-	if r := find(); r.GetTicketId() != ref { // at once: a retry must not open a second one
-		t.Fatalf("found %v", r)
-	}
+	// A retry must not open a second one. Rampart tries again a minute later at the soonest, so it must be known by then.
+	opened := time.Now()
+	until(t, "the ticket is found again", time.Minute, func() bool { return find().GetTicketId() == ref })
+	t.Logf("found again after %s", time.Since(opened).Round(time.Second))
 
 	com, err := c.Comment(soon(t), &trackerv1.CommentRequest{Target: target, TicketRef: ref, Body: "A comment of the live test."})
 	ok(t, err, com.GetError())
@@ -174,10 +184,11 @@ func TestLiveLookup(t *testing.T) {
 	if items := look("severity", ""); len(items) == 0 {
 		t.Error("no labels")
 	}
-	if mail := os.Getenv("LIVE_EMAIL"); mail == "" {
-		t.Error("no address to look for")
-	} else if items := look("person", mail); len(items) == 0 || !items[0].GetExact() {
-		t.Error("the author of the last commit was not found") // the address is not printed
+	// GitHub's own account for examples has a commit with this address in its example repository.
+	r, err := c.Lookup(soon(t), &trackerv1.LookupRequest{Target: liveTarget(map[string]any{"repository": "octocat/Hello-World"}), Kind: "person", ForValue: "octocat@nowhere.com"})
+	ok(t, err, r.GetError())
+	if items := r.GetItems(); len(items) == 0 || items[0].GetId() != "octocat" || !items[0].GetExact() {
+		t.Errorf("the account behind an address: %v", items)
 	}
 	if items := look("person", "nobody@example.invalid"); len(items) > 0 && items[0].GetExact() {
 		t.Error("an address of nobody is somebody")

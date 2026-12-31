@@ -207,7 +207,8 @@ func (s *server) CreateIssue(ctx context.Context, req *trackerv1.CreateIssueRequ
 }
 
 // FindIssueByLabel looks for a ticket whose answer was lost. The newest issues of each repository are read first, because a search of GitHub
-// does not know an issue in its first moments. An older one is found by the search.
+// knows an issue later than the list does. The list needs some seconds too: Rampart tries again after a minute at the soonest. An older ticket
+// is found by the search.
 func (s *server) FindIssueByLabel(ctx context.Context, req *trackerv1.FindIssueByLabelRequest) (*trackerv1.FindIssueByLabelResponse, error) {
 	t, err := parseTarget(req.GetTarget())
 	if err != nil {
