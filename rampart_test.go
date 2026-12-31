@@ -338,10 +338,16 @@ func TestRampartWithGitHub(t *testing.T) {
 		return out
 	}
 	t.Cleanup(func() {
-		for _, i := range mine() {
-			if i.State != "closed" {
-				onGitHub(t, "PATCH", fmt.Sprintf("/repos/%s/issues/%d", repo, i.Number), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
+		shut := func(x string) {
+			if x != "" && theIssue(t, x).State != "closed" {
+				onGitHub(t, "PATCH", pathOf(x), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
 			}
+		}
+		for _, i := range mine() {
+			shut(ref(repo, i.Number))
+		}
+		for f := range r.findings() { // GitHub's list may not have the newest one yet
+			shut(r.ticket(f).Ref)
 		}
 	})
 
@@ -370,7 +376,7 @@ func TestRampartWithGitHub(t *testing.T) {
 		}
 		return out
 	}
-	if code, got := r.post("/api/v1/tickets", map[string]any{"ids": ids(old, saidDone)}); code != 200 || !strings.Contains(got, `"asked":1`) || !strings.Contains(got, `"has_ticket":1`) {
+	if code, got := r.post("/api/v1/tickets", map[string]any{"ids": ids(old, saidDone)}); code != 202 || !strings.Contains(got, `"asked":1`) || !strings.Contains(got, `"has_ticket":1`) {
 		t.Errorf("asked for tickets: %d %s", code, got)
 	}
 	until(t, "the old finding has the ticket that was asked for", soonEnough, func() bool { return r.ticket(old).Ref != "" })
@@ -466,8 +472,16 @@ func TestRampartWithGitHub(t *testing.T) {
 	if !works() {
 		t.Error("the tracker does not work after the right token")
 	}
-	if got := mine(); len(got) != len(faults) {
-		t.Errorf("GitHub has %d issues for %d findings", len(got), len(faults))
+	// The last issue is seconds old, and GitHub's list learns of it a moment later. One too many never goes away.
+	got := 0
+	for range 20 {
+		if got = len(mine()); got >= len(faults) {
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if got != len(faults) {
+		t.Errorf("GitHub has %d issues for %d findings", got, len(faults))
 	}
 	for f, x := range r.findings() {
 		t.Logf("%s: %s, ticket %+v", f, x.State, r.ticket(f))
