@@ -61,7 +61,7 @@ func TestOneTicketFromOpenToClosed(t *testing.T) {
 	}
 	p, err := s.PollStates(bg, &trackerv1.PollStatesRequest{Target: f.target(), TicketRefs: []string{ref, "acme/security#99", "nonsense", "1"}})
 	ok(t, err, p.GetError())
-	if st := p.GetStates(); len(st) != 4 || !st[0].GetClosed() || st[0].GetResolution() != "completed" || st[1].GetExternalStatus() != "missing" || st[1].GetClosed() || st[2].GetExternalStatus() != "missing" || !st[3].GetClosed() {
+	if st := p.GetStates(); len(st) != 4 || !st[0].GetClosed() || st[0].GetResolution() != "completed" || !st[1].GetMissing() || st[1].GetClosed() || !st[2].GetMissing() || !st[3].GetClosed() {
 		t.Fatalf("states %v", st)
 	}
 	r, err := s.Reopen(bg, &trackerv1.ReopenRequest{Target: f.target(), TicketRef: "1"}) // a number alone, as an older container wrote it
