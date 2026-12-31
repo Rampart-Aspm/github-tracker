@@ -496,6 +496,13 @@ func TestWebhook(t *testing.T) {
 	}{
 		{"closed", "issues", closed, "s", nil, true, "closed", "acme/pay#7", "not_planned"},
 		{"reopened", "issues", strings.Replace(closed, "closed", "reopened", 1), "s", nil, true, "reopened", "acme/pay#7", "not_planned"},
+		{"assigned", "issues", strings.Replace(closed, "closed", "assigned", 1), "s", nil, true, "ignored", "acme/pay#7", ""},
+		{"nobody has it any more", "issues", strings.Replace(closed, "closed", "unassigned", 1), "s", nil, true, "ignored", "acme/pay#7", ""},
+		{"moved", "issues", strings.Replace(closed, "closed", "transferred", 1), "s", nil, true, "ignored", "acme/pay#7", ""},
+		{"deleted", "issues", strings.Replace(closed, "closed", "deleted", 1), "s", nil, true, "ignored", "acme/pay#7", ""},
+		{"a label was added to a closed one", "issues", strings.Replace(strings.Replace(closed, "closed", "labeled", 1), `"number":7`, `"number":7,"state":"closed"`, 1), "s", nil, true, "ignored", "acme/pay#7", ""},
+		{"an assigned pull request", "issues", strings.Replace(strings.Replace(closed, "closed", "assigned", 1), `"number":7`, `"number":7,"pull_request":{}`, 1), "s", nil, true, "ignored", "", ""},
+		{"the title of an issue", "issues", strings.Replace(closed, "closed", "edited", 1), "s", nil, true, "ignored", "", ""},
 		{"a label was added", "issues", strings.Replace(closed, "closed", "labeled", 1), "s", nil, true, "ignored", "", ""},
 		{"a comment", "issue_comment", strings.Replace(closed, "closed", "created", 1), "s", nil, true, "commented", "acme/pay#7", ""},
 		{"a pull request", "issues", strings.Replace(closed, `"number":7`, `"number":7,"pull_request":{}`, 1), "s", nil, true, "ignored", "", ""},
