@@ -3,14 +3,15 @@
 A [Rampart](https://github.com/taha2samy-3/Rampart) **ticket tracker** for GitHub: a small gRPC service that Rampart calls, and that calls GitHub. It
 
 - opens a GitHub issue for a finding, finds it again, comments on it, closes it when the finding is closed, and opens it again when the finding comes back;
+- finds an issue that somebody opened, so that a person links it to a finding, and gives an issue to a person, both from the page of the finding;
 - brings its **own screen into Rampart**: who gets a ticket, in which repository, with which label, and how a ticket would look before one is opened;
 - adds **GitHub Actions** to that screen: the last runs, with *Run again*, *Run the failed jobs again* and *Stop*, and the workflows, with *Start*, *Switch off* and *Switch on*.
 
 It stores nothing. The mapping made on the screen is kept by Rampart, and the token comes with each call. This repository holds the service, its image, and the Helm chart that
 installs it and tells Rampart about it.
 
-> The screen needs a Rampart with the contract in [`api/tracker/v1/tracker.proto`](api/tracker/v1/tracker.proto) (`Describe`, `Lookup`, `Preview`, `Show`, `Act`). An older Rampart
-> opens, comments and closes tickets, and shows no screen.
+> The screen needs a Rampart with the contract in [`api/tracker/v1/tracker.proto`](api/tracker/v1/tracker.proto) (`Describe`, `Lookup`, `Preview`, `Show`, `Act`), and linking
+> and assigning need `FindTicket` and `Assign`. An older Rampart opens, comments and closes tickets, and does not show the rest.
 
 ## Install
 
@@ -102,6 +103,13 @@ issue within a minute after it was closed, opened again, assigned, moved or dele
 
 A label counts before the way in which the issue was closed, because GitHub knows only three. Labels of your own go into `closeReasons`.
 
+## From the page of a finding
+
+- **Link an issue**: its address, `owner/name#12`, `name#12`, or `#12` for the repository of the connection. Rampart then comments on it, closes it and opens it again as if it had opened it. So it must be in
+  a repository that the connection uses, and a pull request is refused. An issue in a public repository is refused without `allowPublic`, because the comment names the finding.
+- **Assign**: the account is found as below, from the e-mail address of the member. An issue goes to one person. The others who had it are taken off.
+- **Comment**: it ends with the name of the member, not with the address.
+
 ## The screen
 
 | What | How it is found |
@@ -146,7 +154,11 @@ scripts/check-chart.sh       # the chart, and the examples above, against Rampar
 ```
 
 CI also installs the chart on a kind cluster, and runs the image against the **real GitHub**: it opens an issue in this repository, finds it, comments, labels, closes and reopens it,
-and starts, stops and repeats the workflow *Probe*. The closed issues named *Test ticket of CI* come from there.
+and starts, stops and repeats the workflow *Probe*. In a second run a **running Rampart** does the work: findings get issues, an issue that somebody closes reaches the finding, a fault
+that is fixed closes its issue, one that comes back opens it again, an issue that a person opened is linked and followed, and a wrong token loses nothing. The closed issues named *Test ticket of CI* and *Test of CI with Rampart* come
+from there.
+
+CI also runs the test that every tracker container has to pass, `hack/tracker-check` of Rampart.
 
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).
@@ -155,5 +167,6 @@ it is empty).
 
 ### Not done yet
 
-- A running Rampart has not called this service yet. Its tests call it as Rampart does.
+- CI assigns an issue to nobody and to an address without an account. It gives none to a real person, because GitHub would write to them at each run.
+- GitHub has never sent a webhook to a running Rampart: it cannot reach the machine of CI, so the test sends the message that GitHub would.
 - Never tried with a GitHub App of a real organization, nor with a GitHub Enterprise Server. The tests check both against the stand-in only.
